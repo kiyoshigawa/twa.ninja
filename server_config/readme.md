@@ -60,6 +60,24 @@ ssh-keygen -t ed25519 -f ~/.ssh/your_key_name_here -N "" -C "your@email.com"
 
 Choose a descriptive filename (e.g. `proxmox_id_ed25519`). The public key (`your_key_name.pub`) will be added to the LXC during OpenTofu provisioning so Ansible can log in.
 
+### 3b. Configure the SSH host alias
+
+The Ansible inventory refers to the LXC as `twa-web`, so every machine that runs the playbooks needs a matching entry in `~/.ssh/config`:
+
+```sshconfig
+Host twa-web
+    HostName 192.168.2.7
+    User root
+    IdentityFile ~/.ssh/your_key_name_here
+    IdentitiesOnly yes
+```
+
+Use the private key generated in step 3, and change `HostName` if the LXC has a different IP. Then connect once to accept the host key, since host key checking is enabled in `ansible.cfg`:
+
+```bash
+ssh twa-web true
+```
+
 ### 4. Proxmox host setup
 
 These steps are run in the Proxmox host's root shell (via web UI console or SSH).
@@ -154,7 +172,7 @@ From the Proxmox host, check the container is running and has network access:
 
 ```bash
 pct enter 201
-ip addr show veth0   # should show 192.168.2.7/24 (or whatever you set it to in local.tfvars and the ansible inventory file)
+ip addr show veth0   # should show 192.168.2.7/24 (or whatever you set in local.tfvars and the HostName in ~/.ssh/config)
 ping -c 3 192.168.2.1 # this is the gateway IP
 ```
 
@@ -178,7 +196,7 @@ tofu apply -var-file local.tfvars
 
 ## Provisioning the LXC with Ansible
 
-All Ansible commands are run from the `server_config/ansible/` directory.
+All Ansible commands are run from the `server_config/ansible/` directory. Connection details come from the `twa-web` entry in `~/.ssh/config` (step 3b), and `ansible.cfg` points at the local `inventory` by default, so no `-i` flag is needed.
 
 ### Initial provisioning
 
@@ -186,7 +204,7 @@ Run this the first time to configure a fresh LXC:
 
 ```bash
 cd server_config/ansible
-ansible-playbook provision.yaml -i inventory
+ansible-playbook provision.yaml
 ```
 
 This installs nginx, certbot, ufw, Zola, clones the website repo, builds the site with `zola build`, and sets up HTTPS via certbot.
@@ -197,7 +215,7 @@ After pushing new content to the git repo, run this to pull and rebuild:
 
 ```bash
 cd server_config/ansible
-ansible-playbook update.yaml -i inventory
+ansible-playbook update.yaml
 ```
 
 This pulls the latest commit, rebuilds the site, and restarts nginx.
